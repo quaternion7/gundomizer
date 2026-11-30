@@ -55,8 +55,8 @@ namespace Gundomizer
 
         internal static bool CanRandomizeSlot(MonoBehaviour menu, bool wholeBuild = false)
         {
-            object definition; string message;
-            try { return TrySlot(menu, wholeBuild, out definition, out message); }
+            string message;
+            try { return TrySlot(menu, wholeBuild, out message); }
             catch { return false; }
         }
 
@@ -74,25 +74,15 @@ namespace Gundomizer
                 if (!wholeBuild && IsBusy(menu)) { message = "Build roll in progress."; return false; }
                 if (wholeBuild && (bool)Read(menu, "_isShowingSkins"))
                     AccessTools.Method(menu.GetType(), "PButton_HideSkins").Invoke(menu, null);
-                object definition;
-                if (!TrySlot(menu, wholeBuild, out definition, out message)) return false;
+                if (!TrySlot(menu, wholeBuild, out message)) return false;
                 var type = menu.GetType();
                 // PButton_Select uses the native menu's page and row. Its part list spans all pages.
                 AccessTools.Method(type, "InitializeArrays").Invoke(menu, null);
                 var names = (string[])Read(menu, "_partNames");
-                int index;
-                if (wholeBuild)
-                {
-                    string selected = (string)AccessTools.Method(definition.GetType(), "GetRandomPart").Invoke(definition, null);
-                    index = Array.IndexOf(names, selected);
-                }
-                else
-                {
-                    index = SelectionPolicy.AlternativeIndex(names, CurrentPoint(menu), n => UnityEngine.Random.Range(0, n));
-                    if (index < 0) { message = "No other parts."; return false; }
-                }
+                int index = SelectionPolicy.AlternativeIndex(names, CurrentPoint(menu), n => UnityEngine.Random.Range(0, n));
+                if (index < 0) { message = "No other parts."; return false; }
                 int pageSize = ((GameObject[])Read(menu, "PartButtons")).Length;
-                if (index < 0 || pageSize == 0) { message = "Part unavailable."; return false; }
+                if (pageSize == 0) { message = "Part unavailable."; return false; }
                 AccessTools.Field(type, "_pageIndex").SetValue(menu, index / pageSize);
                 AccessTools.Method(type, "PButton_Select").Invoke(menu, new object[] { index % pageSize });
                 message = "Selected " + names[index] + ".";
@@ -107,9 +97,9 @@ namespace Gundomizer
             }
         }
 
-        private static bool TrySlot(MonoBehaviour menu, bool wholeBuild, out object definition, out string message)
+        private static bool TrySlot(MonoBehaviour menu, bool wholeBuild, out string message)
         {
-            definition = null; message = "Slot unavailable.";
+            message = "Slot unavailable.";
             if (menu == null) return false;
             var type = menu.GetType();
             while (type != null && type.FullName != "ModularWorkshop.ModularWorkshopUI") type = type.BaseType;
@@ -124,24 +114,10 @@ namespace Gundomizer
             var point = points[group];
             if ((bool)Read(point, "IsPointDisabled")) return false;
             string current = (string)Read(point, "SelectedModularWeaponPart");
-            if (!wholeBuild)
-            {
-                var names = (string[])Read(menu, "_partNames");
-                if (names != null && names.Any(id => id != current)) return true;
-                message = "No other parts.";
-                return false;
-            }
-            if ((bool)Read(point, "DisallowTakeAndHoldRandomization"))
-            { message = "Slot excluded."; return false; }
-            var manager = type.Assembly.GetType("ModularWorkshop.ModularWorkshopManager", true);
-            var groups = (IDictionary)AccessTools.Field(manager, "ModularWorkshopPartsGroupsDictionary").GetValue(null);
-            if (!groups.Contains(group)) { message = "Parts unavailable."; return false; }
-            definition = groups[group];
-            var pool = (IList)AccessTools.Property(definition.GetType(), "TakeAndHoldSpawnPool").GetValue(definition, null);
-            if (pool.Count == 0) { message = "No eligible parts."; return false; }
-            if (!pool.Cast<string>().Any(id => id != current))
-            { message = "No other parts."; return false; }
-            return true;
+            var names = (string[])Read(menu, "_partNames");
+            if (names != null && names.Any(id => id != current)) return true;
+            message = "No other parts.";
+            return false;
         }
 
         private static object Point(MonoBehaviour menu)
@@ -154,14 +130,14 @@ namespace Gundomizer
 
         private static string CurrentPoint(MonoBehaviour menu) => (string)Read(Point(menu), "SelectedModularWeaponPart");
 
-        internal static bool CanRandomizeSkin(MonoBehaviour menu, bool wholeBuild = false)
+        internal static bool CanRandomizeSkin(MonoBehaviour menu)
         {
             string[] names; string current;
-            try { return SkinChoices(menu, wholeBuild, out names, out current) && names.Any(n => n != current); }
+            try { return SkinChoices(menu, out names, out current) && names.Any(n => n != current); }
             catch { return false; }
         }
 
-        private static bool SkinChoices(MonoBehaviour menu, bool wholeBuild, out string[] names, out string current)
+        private static bool SkinChoices(MonoBehaviour menu, out string[] names, out string current)
         {
             names = null; current = null;
             if (menu == null) return false;
@@ -177,7 +153,7 @@ namespace Gundomizer
             else
             {
                 var point = Point(menu);
-                if (point == null || (bool)Read(point, "IsPointDisabled") || (wholeBuild && (bool)Read(point, "DisallowTakeAndHoldRandomization"))) return false;
+                if (point == null || (bool)Read(point, "IsPointDisabled")) return false;
                 path = (string)Read(menu, "ModularPartsGroupID") + "/" + Read(point, "SelectedModularWeaponPart");
                 current = (string)AccessTools.Property(point.GetType(), "CurrentSkin").GetValue(point, null);
             }
@@ -199,7 +175,7 @@ namespace Gundomizer
             {
                 if (!wholeBuild && IsBusy(menu)) { message = "Build roll in progress."; return false; }
                 string[] names; string current;
-                if (!SkinChoices(menu, wholeBuild, out names, out current)) return false;
+                if (!SkinChoices(menu, out names, out current)) return false;
                 int choice = SelectionPolicy.AlternativeIndex(names, current, n => UnityEngine.Random.Range(0, n));
                 if (choice < 0) return false;
                 bool wasShowingSkins = (bool)Read(menu, "_isShowingSkins");

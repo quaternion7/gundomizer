@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+Whole-build rolls now use the same choices as the slot dice, including chambering on the ModulAR15.
+
 ## 1.2.1
 
 Fixed greyed-out slot dice on Modul weapons such as the ModulAK2Lite. Each slot die can now pick any other part you can select in that menu, across all pages. Whole-build rolls still follow the weapon author’s Take & Hold rules.

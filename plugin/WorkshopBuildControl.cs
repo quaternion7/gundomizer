@@ -184,8 +184,7 @@ namespace Gundomizer
                 string group = (string)ModularWorkshopBridge.Read(menu, "ModularPartsGroupID");
                 if (!points.Contains(group)) continue;
                 var point = points[group];
-                if (visited.Contains(point) || (bool)ModularWorkshopBridge.Read(point, "IsPointDisabled")
-                    || (bool)ModularWorkshopBridge.Read(point, "DisallowTakeAndHoldRandomization")) continue;
+                if (visited.Contains(point)) continue;
                 // A child's actual mount is below its parent part in the native transform graph.
                 int depth = 0;
                 var mount = (Transform)ModularWorkshopBridge.Read(point, "ModularPartPoint");
@@ -204,7 +203,7 @@ namespace Gundomizer
             {
                 if (screen == null) continue;
                 var menu = screen.GetComponent(platform.GetType().Assembly.GetType("ModularWorkshop.ModularWorkshopUI")) as MonoBehaviour;
-                if (menu != null && !skinned.Contains(menu) && ModularWorkshopBridge.CanRandomizeSkin(menu, true)) return menu;
+                if (menu != null && !skinned.Contains(menu) && ModularWorkshopBridge.CanRandomizeSkin(menu)) return menu;
             }
             return null;
         }

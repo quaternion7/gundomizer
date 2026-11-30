@@ -30,9 +30,9 @@ Randomize items directly in **Item Spawner V2**, including the **toolbox tablet*
 For weapons using **Modular Workshop**:
 
 - **Slot dice:** pick a different part or skin from any page of that slot’s menu.
-- **Platform dice:** reroll the whole build, including nested parts and skins. Click again to cancel.
+- **Platform dice:** roll each available slot from its menu, including chambering, nested parts and skins. Click again to cancel.
 
-Whole-build rolls follow the weapon author’s Take & Hold rules. Modular Workshop is optional.
+Modular Workshop is optional.
 
 ## Mod compatibility
 
@@ -69,6 +69,7 @@ Tips and donations are welcome on [Ko-fi](https://ko-fi.com/quaternion7). You ca
 
 ## Changelog
 
+- **1.2.2:** Whole-build rolls now use the same choices as the slot dice, including chambering on the ModulAR15.
 - **1.2.1:** Fixed greyed-out slot dice on manually selectable Modul parts.
 - **1.2.0:** Modular Workshop part, skin and build rolls; separate section/catalog buttons; quieter click feedback.
 - **1.1.0:** Compatible type/connector filters, cross-category magazine rolls, a chain-link icon, and improved ModulAK indexing.

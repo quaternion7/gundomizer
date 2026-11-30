@@ -63,6 +63,11 @@ public static class WorkshopChecks
             spectator.depth = 1000; spectator.nearClipPlane = .01f; spectator.farClipPlane = 50;
             spectator.clearFlags = CameraClearFlags.Skybox;
             var slot = (FVRQuickBeltSlot)Read(platform, "QuickBeltSlot");
+            if (IM.OD.ContainsKey("ModulAR15"))
+            {
+                var chamberChecks = CheckModulAR15Chamber(platform, slot, controller, created, log);
+                while (chamberChecks.MoveNext()) yield return chamberChecks.Current;
+            }
             int fixtureCount = 0, rollCount = 0;
             var candidates = IM.OD.Values.Where(o => o.Category == FVRObject.ObjectCategory.Firearm
                 && (o.ItemID == "Volks_ModulXM8_Base" || o.ItemID == "PMM9mm")).ToArray();
@@ -291,57 +296,46 @@ public static class WorkshopChecks
                 Call(buildButton, "OnPointerExit", new object[] { null });
                 var states = new HashSet<string>(); int nested = 0;
                 var targetObject = Read(menus.First(m => !(bool)Read(m, "_skinOnlyMode")), "ModularWeapon");
-                var rootPoints = (IDictionary)Property(targetObject, "AllAttachmentPoints");
-                var excludedMenu = menus.Last(m => !(bool)Read(m, "_skinOnlyMode") && Read(m, "PartType").ToString() != "SubAttachmentPoint");
-                var excluded = rootPoints[(string)Read(excludedMenu, "ModularPartsGroupID")];
-                bool excludedBefore = (bool)Read(excluded, "DisallowTakeAndHoldRandomization");
-                string excludedSelection = (string)Read(excluded, "SelectedModularWeaponPart");
-                AccessTools.Field(excluded.GetType(), "DisallowTakeAndHoldRandomization").SetValue(excluded, true);
-                try
+                for (int i = 0; i < 8; ++i)
                 {
-                    for (int i = 0; i < 8; ++i)
+                    yield return new WaitForSecondsRealtime(.2f);
+                    string receiverBefore = (string)Read(Property(targetObject, "GetModularFVRFireArm"), "CurrentSelectedReceiverSkinID");
+                    buildButton.GetComponent<Button>().onClick.Invoke();
+                    Check((bool)Property(build, "Busy"), "whole-build click starts a cooperative roll", log);
+                    object[] busyArgs = { menus.First(m => !(bool)Read(m, "_skinOnlyMode")), null };
+                    Check(!(bool)AccessTools.Method(controller.GetType().Assembly.GetType("Gundomizer.ModularWorkshopBridge"), "TryRandomizeSlot").Invoke(null, busyArgs), "slot clicks cannot interleave with build roll", log);
+                    float finish = Time.realtimeSinceStartup + 20;
+                    while ((bool)Property(build, "Busy") && Time.realtimeSinceStartup < finish) yield return null;
+                    Check(!(bool)Property(build, "Busy") && string.IsNullOrEmpty((string)Property(build, "Status")),
+                        "whole-build roll finishes without a success summary: " + Property(build, "Status"), log);
+                    Call(buildButton, "OnPointerEnter", new object[] { null }); yield return new WaitForEndOfFrame();
+                    Check(((Text)Read(build, "tooltip")).text == "Randomize build", "completed build hover has no part or skin counts", log);
+                    Call(buildButton, "OnPointerExit", new object[] { null });
+                    Check(slot.HeldObject == physical, "whole-build roll retains the original receiver", log);
+                    var skinDefinitions = (IDictionary)AccessTools.Field(manager, "ModularWorkshopSkinsDictionary").GetValue(null);
+                    var backend = Property(targetObject, "GetModularFVRFireArm");
+                    string receiverPath = (string)Read(backend, "SkinPath");
+                    bool receiverHasChoices = ((IDictionary)Property(skinDefinitions[receiverPath], "SkinDictionary")).Count > 1;
+                    int eligibleSkins = receiverHasChoices ? 1 : 0;
+                    foreach (DictionaryEntry entry in (IDictionary)Property(targetObject, "AllAttachmentPoints"))
                     {
-                        yield return new WaitForSecondsRealtime(.2f);
-                        string receiverBefore = (string)Read(Property(targetObject, "GetModularFVRFireArm"), "CurrentSelectedReceiverSkinID");
-                        buildButton.GetComponent<Button>().onClick.Invoke();
-                        Check((bool)Property(build, "Busy"), "whole-build click starts a cooperative roll", log);
-                        object[] busyArgs = { menus.First(m => !(bool)Read(m, "_skinOnlyMode")), null };
-                        Check(!(bool)AccessTools.Method(controller.GetType().Assembly.GetType("Gundomizer.ModularWorkshopBridge"), "TryRandomizeSlot").Invoke(null, busyArgs), "slot clicks cannot interleave with build roll", log);
-                        float finish = Time.realtimeSinceStartup + 20;
-                        while ((bool)Property(build, "Busy") && Time.realtimeSinceStartup < finish) yield return null;
-                        Check(!(bool)Property(build, "Busy") && string.IsNullOrEmpty((string)Property(build, "Status")),
-                            "whole-build roll finishes without a success summary: " + Property(build, "Status"), log);
-                        Call(buildButton, "OnPointerEnter", new object[] { null }); yield return new WaitForEndOfFrame();
-                        Check(((Text)Read(build, "tooltip")).text == "Randomize build", "completed build hover has no part or skin counts", log);
-                        Call(buildButton, "OnPointerExit", new object[] { null });
-                        Check(slot.HeldObject == physical, "whole-build roll retains the original receiver", log);
-                        var skinDefinitions = (IDictionary)AccessTools.Field(manager, "ModularWorkshopSkinsDictionary").GetValue(null);
-                        var backend = Property(targetObject, "GetModularFVRFireArm");
-                        string receiverPath = (string)Read(backend, "SkinPath");
-                        bool receiverHasChoices = ((IDictionary)Property(skinDefinitions[receiverPath], "SkinDictionary")).Count > 1;
-                        int eligibleSkins = receiverHasChoices ? 1 : 0;
-                        foreach (DictionaryEntry entry in (IDictionary)Property(targetObject, "AllAttachmentPoints"))
-                        {
-                            var p = entry.Value;
-                            if ((bool)Read(p, "IsPointDisabled") || (bool)Read(p, "DisallowTakeAndHoldRandomization")) continue;
-                            string path = entry.Key + "/" + Read(p, "SelectedModularWeaponPart");
-                            if (skinDefinitions.Contains(path) && ((IDictionary)Property(skinDefinitions[path], "SkinDictionary")).Count > 1) ++eligibleSkins;
-                        }
-                        Check((int)Property(build, "SkinsChanged") == eligibleSkins, "whole-build roll includes all eligible skins (" + eligibleSkins + ")", log);
-                        if (receiverHasChoices) Check((string)Read(backend, "CurrentSelectedReceiverSkinID") != receiverBefore, "whole-build roll chooses a different receiver skin", log);
-                        Check((string)Read(excluded, "SelectedModularWeaponPart") == excludedSelection, "whole-build roll respects author-excluded point", log);
-                        var selections = Selected(targetObject);
-                        states.Add(string.Join(";", selections.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value).ToArray()));
-                        foreach (DictionaryEntry entry in (IDictionary)Property(targetObject, "AllAttachmentPoints"))
-                        {
-                            if ((bool)Read(entry.Value, "IsPointDisabled") || (bool)Read(entry.Value, "DisallowTakeAndHoldRandomization")) continue;
-                            var pool = (IList)Property(groups[entry.Key], "TakeAndHoldSpawnPool");
-                            if (pool.Count > 0) Check(pool.Contains(Read(entry.Value, "SelectedModularWeaponPart")), "build part belongs to authored pool: " + entry.Key, log);
-                        }
-                        nested = Math.Max(nested, ((IList)Property(targetObject, "SubAttachmentPoints")).Count);
+                        var p = entry.Value;
+                        if ((bool)Read(p, "IsPointDisabled")) continue;
+                        string path = entry.Key + "/" + Read(p, "SelectedModularWeaponPart");
+                        if (skinDefinitions.Contains(path) && ((IDictionary)Property(skinDefinitions[path], "SkinDictionary")).Count > 1) ++eligibleSkins;
                     }
+                    Check((int)Property(build, "SkinsChanged") == eligibleSkins, "whole-build roll includes all eligible skins (" + eligibleSkins + ")", log);
+                    if (receiverHasChoices) Check((string)Read(backend, "CurrentSelectedReceiverSkinID") != receiverBefore, "whole-build roll chooses a different receiver skin", log);
+                    var selections = Selected(targetObject);
+                    states.Add(string.Join(";", selections.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value).ToArray()));
+                    foreach (DictionaryEntry entry in (IDictionary)Property(targetObject, "AllAttachmentPoints"))
+                    {
+                        if ((bool)Read(entry.Value, "IsPointDisabled")) continue;
+                        var choices = (IDictionary)Property(groups[entry.Key], "PartsDictionary");
+                        Check(choices.Contains(Read(entry.Value, "SelectedModularWeaponPart")), "build part belongs to the native menu: " + entry.Key, log);
+                    }
+                    nested = Math.Max(nested, ((IList)Property(targetObject, "SubAttachmentPoints")).Count);
                 }
-                finally { AccessTools.Field(excluded.GetType(), "DisallowTakeAndHoldRandomization").SetValue(excluded, excludedBefore); }
                 Check(states.Count > 1, "repeated build rolls produce varied assemblies", log);
                 if (source.ItemID == "PMM9mm") Check(nested > 0, "build roll traversed real nested slots", log);
                 log("WORKSHOP BUILD " + source.ItemID + " distinct=" + states.Count + " maxNested=" + nested);
@@ -376,6 +370,49 @@ public static class WorkshopChecks
             log("WORKSHOP PROTOTYPE CHECKS PASSED");
         }
         finally { foreach (var instance in created) if (instance != null) Object.Destroy(instance); }
+    }
+
+    private static IEnumerator CheckModulAR15Chamber(MonoBehaviour platform, FVRQuickBeltSlot slot,
+        MonoBehaviour controller, List<GameObject> created, Action<string> log)
+    {
+        var request = IM.OD["ModulAR15"].GetGameObjectAsync();
+        while (!request.IsCompleted) yield return null;
+        var gun = Object.Instantiate(request.Result, platform.transform.position + Vector3.up, Quaternion.identity);
+        created.Add(gun);
+        var firearm = gun.GetComponent<FVRFireArm>();
+        firearm.SetQuickBeltSlot(slot);
+        yield return null; yield return null;
+        var screens = (IDictionary)Read(platform, "_UIScreens");
+        var menu = screens.Values.Cast<GameObject>().SelectMany(g => g.GetComponents<MonoBehaviour>())
+            .First(m => IsMenu(m) && (string)Read(m, "ModularPartsGroupID") == "Chamber_AR");
+        var target = Read(menu, "ModularWeapon");
+        var point = ((IDictionary)Property(target, "AllAttachmentPoints"))["Chamber_AR"];
+        Check((bool)Read(point, "DisallowTakeAndHoldRandomization"), "stock ModulAR15 excludes chambering from T&H", log);
+        var build = platform.GetComponent(controller.GetType().Assembly.GetType("Gundomizer.WorkshopBuildControl"));
+        var button = ((MonoBehaviour)Read(build, "button")).GetComponent<Button>();
+        var calibers = new HashSet<FireArmRoundType> { firearm.RoundType };
+        for (int i = 0; i < 10; ++i)
+        {
+            string previous = (string)Read(point, "SelectedModularWeaponPart");
+            yield return new WaitForSecondsRealtime(.2f);
+            button.onClick.Invoke();
+            Check((bool)Property(build, "Busy"), "platform click starts ModulAR15 roll", log);
+            float deadline = Time.realtimeSinceStartup + 20;
+            while ((bool)Property(build, "Busy") && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(!(bool)Property(build, "Busy") && string.IsNullOrEmpty((string)Property(build, "Status")),
+                "ModulAR15 build finished: " + Property(build, "Status"), log);
+            string selected = (string)Read(point, "SelectedModularWeaponPart");
+            var chambers = firearm.GetChambers();
+            Check(previous != selected && ((string[])Read(menu, "_partNames")).Contains(selected),
+                "ModulAR15 chambering changed from " + previous + " to " + selected, log);
+            Check(chambers.Count > 0 && chambers.All(c => c.RoundType == firearm.RoundType),
+                "ModulAR15 actual chamber caliber matches firearm: " + firearm.RoundType, log);
+            calibers.Add(firearm.RoundType);
+        }
+        Check(calibers.Count > 1, "whole-build rolls changed the ModulAR15 ammunition caliber", log);
+        firearm.SetQuickBeltSlot(null);
+        Object.Destroy(gun);
+        yield return null; yield return null;
     }
 
     private static MonoBehaviour ControlButton(MonoBehaviour menu)
